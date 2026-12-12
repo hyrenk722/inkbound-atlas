@@ -2,7 +2,7 @@
 // the shade, and run scoring. Rendering and input live in their own modules.
 
 import { cellIndex, generateMaze, hasWall, isDeadEnd, DIRS } from './maze-gen.js';
-import { bfsDistances, bfsPath, farthestCell, nearestCell } from './pathfind.js';
+import { bfsDistances, bfsPath, farthestCell } from './pathfind.js';
 
 export const LEVELS = [
   { name: 'First Ink', width: 15, height: 11, seed: 1201, braid: 0.35, locked: false, shade: false, oilDrain: 0.35, parFactor: 2.6 },
@@ -15,7 +15,7 @@ export const LEVELS = [
 export const PLAYER_SPEED = 7.2; // cells per second
 export const SHADE_SPEED = 3.9; // slower than the player, relentless anyway
 
-function placeItems(maze, start, exit, distFromStart, level) {
+export function placeItems(maze, start, exit, distFromStart, level) {
   const solution = bfsPath(maze, start.x, start.y, exit.x, exit.y) ?? [];
   const onSolution = new Set(solution.map((c) => cellIndex(maze, c.x, c.y)));
   onSolution.add(cellIndex(maze, start.x, start.y));
@@ -40,7 +40,25 @@ function placeItems(maze, start, exit, distFromStart, level) {
     // A dead end well past halfway, branching near the solution route so the
     // detour is a decision, not a needle hunt.
     const minDist = exit.dist * 0.5;
-    const candidate = deadEnds.find((c) => c.dist >= minDist && !onSolution.has(cellIndex(maze, c.x, c.y))) ?? deadEnds[0];
+    let candidate = deadEnds.find((c) => c.dist >= minDist && !onSolution.has(cellIndex(maze, c.x, c.y))) ?? deadEnds[0];
+    if (!candidate) {
+      // No dead end to hide the key in (a fully braided maze): fall back to
+      // the farthest open cell from the start, off the solution when one
+      // exists, so a locked gate never waits on a key that was never placed.
+      let fallback = null;
+      for (let y = 0; y < maze.height; y++) {
+        for (let x = 0; x < maze.width; x++) {
+          if (x === start.x && y === start.y) continue;
+          if (x === exit.x && y === exit.y) continue;
+          const idx = cellIndex(maze, x, y);
+          const dist = distFromStart[idx];
+          if (dist < 0) continue;
+          const score = dist + (onSolution.has(idx) ? 0 : 10000);
+          if (!fallback || score > fallback.score) fallback = { x, y, dist, score };
+        }
+      }
+      candidate = fallback;
+    }
     if (candidate) key = take(candidate);
   }
 
@@ -221,12 +239,18 @@ function onEnterCell(state) {
   }
 }
 
+// 1–3 stars for a finished run: 3 needs par time and most of the atlas
+// inked, 2 needs a time within 1.6× par, anything else that finishes is 1.
+export function starRating(seconds, parSeconds, exploredPct) {
+  if (seconds <= parSeconds && exploredPct >= 55) return 3;
+  if (seconds <= parSeconds * 1.6) return 2;
+  return 1;
+}
+
 function finishRun(state) {
   state.finished = true;
   const pct = exploredPercent(state);
-  let stars = 1;
-  if (state.elapsed <= state.parSeconds * 1.6) stars = 2;
-  if (state.elapsed <= state.parSeconds && pct >= 55) stars = 3;
+  const stars = starRating(state.elapsed, state.parSeconds, pct);
   state.finishStats = {
     seconds: state.elapsed,
     parSeconds: state.parSeconds,
@@ -261,11 +285,32 @@ export function activateCompass(state) {
 export function routeClick(state, tx, ty) {
   const { cx, cy } = state.player;
   const passable = (x, y) => isExplored(state, x, y);
+  // Explored cells reachable from the player through explored cells only.
+  // Lamp ink can bleed across a wall into an explored island no such path
+  // reaches, so the frontier must be chosen inside this set: the reachable
+  // cell nearest the target by maze distance, not the geometrically nearest
+  // explored cell, which may sit on an island and strand the click.
+  const reach = bfsDistances(state.maze, cx, cy, passable);
   let path = null;
-  if (isExplored(state, tx, ty)) path = bfsPath(state.maze, cx, cy, tx, ty, passable);
+  if (reach[cellIndex(state.maze, tx, ty)] >= 0) {
+    path = bfsPath(state.maze, cx, cy, tx, ty, passable);
+  }
   if (!path) {
-    const frontier = nearestCell(state.maze, tx, ty, null, (x, y) => isExplored(state, x, y));
-    if (frontier) path = bfsPath(state.maze, cx, cy, frontier.x, frontier.y, passable);
+    const toTarget = bfsDistances(state.maze, tx, ty);
+    let best = null;
+    let bestScore = Infinity;
+    for (let y = 0; y < state.maze.height; y++) {
+      for (let x = 0; x < state.maze.width; x++) {
+        const idx = cellIndex(state.maze, x, y);
+        if (reach[idx] < 0 || toTarget[idx] < 0) continue;
+        const score = toTarget[idx] * 10000 + reach[idx];
+        if (score < bestScore) {
+          bestScore = score;
+          best = { x, y };
+        }
+      }
+    }
+    if (best) path = bfsPath(state.maze, cx, cy, best.x, best.y, passable);
   }
   state.clickPath = path ?? [];
   return state.clickPath.length > 0;

@@ -4,7 +4,7 @@
 // a readable frame so screenshots are identical on every load.
 
 import { cellIndex, openNeighbors } from './maze-gen.js';
-import { createRun, exploredPercent, revealAround } from './state.js';
+import { createRun, exploredPercent, revealAround, starRating } from './state.js';
 
 // Walk the player along the solution path up to `pathIndex`, inking the map
 // the way real play would (lamp reveals around every visited cell).
@@ -128,7 +128,9 @@ export function buildShot(n) {
       state.hasKey = false;
     }
     inkToShare(state, 0.55, 1.0);
-    state.elapsed = 74.3;
+    // A good run's pace: most of the route walked, still inside par time,
+    // so the cover's numbers tell the same story as the finish card.
+    state.elapsed = 30.0;
     state.oil = 68;
     state.shards = 2;
     state.message = 'Brass key in sight — then the gold gate.';
@@ -176,17 +178,21 @@ export function buildShot(n) {
       state.shade.tx = away.x;
       state.shade.ty = away.y;
     }
-    state.elapsed = 118.6;
+    // Inside par with most of the atlas inked, and the stars come from the
+    // same starRating the real finish uses — the card shows what the rules
+    // would actually award this run.
+    state.elapsed = 36.4;
     state.oil = 44;
     state.finished = true;
     state.gateOpen = 1;
+    const pct = exploredPercent(state);
     state.finishStats = {
-      seconds: 118.6,
+      seconds: state.elapsed,
       parSeconds: state.parSeconds,
       steps: state.steps,
       parSteps: state.parSteps,
-      explored: exploredPercent(state),
-      stars: 3,
+      explored: pct,
+      stars: starRating(state.elapsed, state.parSeconds, pct),
     };
     for (let i = 0; i < 90; i++) {
       const angle = (i / 90) * Math.PI * 2;

@@ -168,9 +168,9 @@ export function drawPanel(ctx, state, mouse) {
     ctx.fillStyle = INK_DARK;
     ctx.fillText(state.message, PANEL_X + 24, 694);
   }
-  ctx.font = '12px system-ui, sans-serif';
+  ctx.font = '11px system-ui, sans-serif';
   ctx.fillStyle = '#7a6a45';
-  ctx.fillText('WASD / arrows move · click a cell to walk · C compass · R restart · M sound', PANEL_X + 24, 714);
+  ctx.fillText('WASD/arrows move · click to walk · C compass · R restart · M sound', PANEL_X + 24, 714);
 }
 
 export function drawSummaryCard(ctx, state, mouse) {
